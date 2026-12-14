@@ -25,6 +25,10 @@ Original SZL construction in the fused-attention category. Inspired by Dao et al
 GitHub bytes are the artifact. The Hub is the publish target, written only by this
 repository's [`hf-kernel-publish`](.github/workflows/hf-kernel-publish.yml) workflow.
 
+## Scope and data boundary
+
+Whether the repository is non-clinical is UNKNOWN. Policies for patient data, PHI, clinical records, and synthetic-only inputs are not stated and are UNKNOWN. The repository is governed as Hugging Face Kernel Hub source only, with no PyPI release route.
+
 ## Distribution and release boundary
 
 This repository is governed as **Hugging Face Kernel Hub source only**. The
@@ -44,6 +48,15 @@ Publishing workflow. A green source test does not authorize a release or
 establish live Hub revision parity.
 
 ## Load
+
+## What this is NOT
+
+- It is not a rehost of Dao-AILab flash-attention, kernels-community/flash-attn2/3/4, `hopper/`, `cute/`, or any `.cu`.
+- Its current Python wheel layout is not a qualified public package; its PyPI release-path classification is `never`.
+- It has no PyPI Trusted Publisher workflow, OIDC publication credential, or PyPI release route.
+- A green source test does not authorize a release or establish live Hub revision parity.
+- GitHub source commits and model-repo commits are not kernel revisions.
+- The model-type repository `SZLHOLDINGS/szl-receipt-attn` is only a pointer.
 
 ```python
 # pip install "kernels>=0.17.2" torch
