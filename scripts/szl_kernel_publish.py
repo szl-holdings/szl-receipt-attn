@@ -982,6 +982,10 @@ def verify_hub(cfg: KernelConfig, repo_root: Path, source: str, ref: str, defaul
     remote = set(api.list_repo_files(cfg.repo_id, repo_type="kernel", revision=hub_commit))
     build_remote = {p for p in remote if p.startswith("build/")}
     build_expected = {p for p in payload if p.startswith("build/")}
+    # Publish attaches exactly one detached Sigstore bundle per variant (attach_signatures);
+    # require exactly those, nothing else. Their validity is szl_verify_signatures.py's job,
+    # and compare_variant() already excludes them from the byte comparison.
+    build_expected.update(f"build/{variant}/{SIGNATURE_NAME}" for variant in VARIANTS)
     if build_remote != build_expected:
         raise PublishError(f"{branch}: build/ differs from GitHub source: extra={sorted(build_remote - build_expected)} "
                            f"missing={sorted(build_expected - build_remote)}")
