@@ -81,7 +81,10 @@ def receipt_attn(
     path = "torch_reference"
     # The Triton kernel has no arbitrary-mask input. Preserve mask semantics
     # even when callers prefer Triton by selecting the reference backend.
-    use_triton = attn_mask is None and (
+    # The raw tiled kernel writes a fresh buffer without a backward formula.
+    # A successful launch must not disconnect inputs from the autograd graph.
+    needs_backward = torch.is_grad_enabled() and (q.requires_grad or k.requires_grad or v.requires_grad)
+    use_triton = attn_mask is None and not needs_backward and (
         prefer == "triton" or (prefer == "auto" and q.is_cuda and q.shape[-1] <= 32)
     )
     if use_triton:
