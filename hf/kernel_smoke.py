@@ -40,7 +40,7 @@ def smoke(kernel):
     import torch.nn.functional as F
 
     check = kernel.selfcheck()
-    if not check.get("ok"):
+    if check.get("ok") is not True:
         raise AssertionError(f"selfcheck() did not pass: {check}")
 
     _masked_dispatch_check(kernel, torch)
