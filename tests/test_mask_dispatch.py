@@ -107,3 +107,38 @@ def test_real_cuda_unmasked_backend_cannot_hide_fallback():
     assert chain._rows[0]["path"] == "triton", "A fallback cannot qualify the Triton path"
     expected = F.scaled_dot_product_attention(q, k, v)
     torch.testing.assert_close(got, expected, atol=1e-5, rtol=1e-5)
+
+
+@pytest.mark.parametrize("index", [0, 1, 2], ids=["query", "key", "value"])
+def test_reverse_mode_avoids_forward_only_backend(monkeypatch, index):
+    calls = _fake_successful_triton(monkeypatch)
+    gen = torch.Generator().manual_seed(318)
+    inputs = [torch.randn(1, 1, 4, 16, generator=gen) for _ in range(3)]
+    leaf = inputs[index].requires_grad_()
+    chain = ReceiptChain()
+    got = receipt_attn(*inputs, prefer="triton", chain=chain)
+    assert not calls
+    assert chain._rows[0]["path"] == "torch_reference"
+    assert chain.verify() == (True, 1, -1)
+    ref = F.scaled_dot_product_attention(*inputs)
+    torch.testing.assert_close(got, ref)
+    grad = torch.autograd.grad(got.sum(), leaf)[0]
+    expected = torch.autograd.grad(ref.sum(), leaf)[0]
+    torch.testing.assert_close(grad, expected)
+    assert torch.isfinite(grad).all() and torch.count_nonzero(grad) > 0
+
+    with torch.no_grad():
+        receipt_attn(*inputs, prefer="triton", chain=chain)
+    assert calls == [(False, None)]
+    assert chain._rows[1]["path"] == "triton"
+    assert chain.verify() == (True, 2, -1)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA device")
+def test_auto_cuda_training_stays_on_reference():
+    q, k, v = _inputs("cuda")
+    v.requires_grad_()
+    chain = ReceiptChain()
+    result = receipt_attn(q, k, v, chain=chain)
+    assert chain._rows[0]["path"] == "torch_reference"
+    torch.testing.assert_close(torch.autograd.grad(result.sum(), v)[0], torch.ones_like(v))
