@@ -7,6 +7,8 @@ from typing import Optional
 
 import torch
 
+from .attn import _tile_compatible
+
 try:
     import triton
     import triton.language as tl
@@ -69,12 +71,10 @@ def triton_attn(
     causal: bool,
     scale: Optional[float] = None,
 ) -> torch.Tensor:
-    if q.ndim != 4:
-        raise ValueError("expected [B, H, T, D]")
+    if not _tile_compatible(q, k, v):
+        raise ValueError("unsupported tiled attention layout")
     b, h, tq, d = q.shape
     tkv = k.shape[2]
-    if d > 32:
-        raise NotImplementedError("v0 Triton path supports head dim <= 32")
     sm = (d ** -0.5) if scale is None else scale
     q2 = q.contiguous().reshape(b * h, tq, d)
     k2 = k.contiguous().reshape(b * h, tkv, d)

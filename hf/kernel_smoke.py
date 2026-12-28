@@ -35,6 +35,30 @@ def _masked_dispatch_check(kernel, torch):
             raise AssertionError("different mask positions received the same identity")
 
 
+def _layout_and_gradient_check(kernel, torch, F):
+    # Equal batch*head products can hide different broadcast axes.
+    gen = torch.Generator().manual_seed(318)
+    q = torch.randn(2, 1, 3, 16, generator=gen)
+    k = torch.randn(1, 2, 5, 16, generator=gen)
+    v = torch.randn(1, 2, 5, 16, generator=gen)
+    chain = kernel.ReceiptChain()
+    y = kernel.receipt_attn(q, k, v, prefer="triton", chain=chain)
+    torch.testing.assert_close(y, F.scaled_dot_product_attention(q, k, v))
+    # Exercise training separately using a compatible layout and nonuniform weights.
+    with torch.enable_grad():
+        q = q[:1]
+        k = k[:, :1]
+        v = v[:, :1].requires_grad_()
+        got = kernel.receipt_attn(q, k, v, prefer="triton", chain=chain)
+        expected = F.scaled_dot_product_attention(q, k, v)
+        torch.testing.assert_close(torch.autograd.grad(got.sum(), v)[0],
+                                   torch.autograd.grad(expected.sum(), v)[0])
+    if chain.verify() != (True, 2, -1):
+        raise AssertionError("layout and gradient probes must emit two valid receipts")
+    if [row["path"] for row in chain._rows] != ["torch_reference"] * 2:
+        raise AssertionError("broadcast and gradient calls must select the reference directly")
+
+
 def smoke(kernel):
     import torch
     import torch.nn.functional as F
@@ -44,6 +68,7 @@ def smoke(kernel):
         raise AssertionError(f"selfcheck() did not pass: {check}")
 
     _masked_dispatch_check(kernel, torch)
+    _layout_and_gradient_check(kernel, torch, F)
     gen = torch.Generator().manual_seed(20261013)
     q, k, v = (torch.randn(1, 2, 16, 32, generator=gen) for _ in range(3))
     chain = kernel.ReceiptChain()
@@ -56,4 +81,4 @@ def smoke(kernel):
     if not (ok and depth == 1):
         raise AssertionError(f"receipt chain did not verify: ok={ok} depth={depth} break={brk}")
     return {"selfcheck_ok": True, "max_abs_vs_sdpa": err, "chain_depth": depth, "path": "torch_reference",
-            "masked_reference_dispatch": True, "topology_bound": True}
+            "layout_and_gradient_reference": True, "masked_reference_dispatch": True, "topology_bound": True}
