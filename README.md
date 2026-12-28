@@ -126,13 +126,20 @@ print(chain.verify(), selfcheck())
 
 | `path` | When |
 |---|---|
-| `triton` | CUDA, no `attn_mask`, head dim ≤ 32, original SZL Triton tiles |
-| `torch_reference` | CPU, or `prefer="torch"`, or mask / head dim > 32 |
+| `triton` | Successful tile launch for a compatible layout, selected automatically on CUDA or explicitly requested |
+| `torch_reference` | Explicit Torch, CPU auto mode, masks, gradients, or incompatible tiled layouts |
 | `torch_reference_fallback` | Triton was selected and raised |
 
-A supplied `attn_mask` always selects the mask-aware Torch reference, including
-when `prefer="triton"`. The Triton kernel does not accept arbitrary masks;
-the preference cannot discard one. Receipts name the backend actually used.
+The tiled path requires nonempty rank-four tensors on one device with a common
+float16, bfloat16 or float32 dtype. Batch and head counts must match separately.
+All feature widths must match and be at most 32. Keys and values must share a
+sequence length. Queries may have a different length. A mask or a reverse-mode
+gradient requirement selects Torch directly, even with `prefer="triton"`.
+
+Torch handles broadcasting and different value widths. Invalid inputs rejected
+by Torch produce no receipt. A successful receipt identifies the actual path.
+Interpreter tests exercise tile logic on CPU. CUDA qualification requires a
+separate run on a GPU.
 
 No speedup claims. No fabricated CUDA benches in this repo.
 

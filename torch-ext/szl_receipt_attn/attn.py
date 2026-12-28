@@ -67,6 +67,21 @@ def _torch_attn(q, k, v, *, causal, attn_mask, scale):
     )
 
 
+def _tile_compatible(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> bool:
+    """Only layouts represented exactly by the fixed-width, flattened tile."""
+    return (
+        q.ndim == k.ndim == v.ndim == 4
+        and q.device == k.device == v.device
+        and q.dtype == k.dtype == v.dtype
+        and q.dtype in (torch.float16, torch.bfloat16, torch.float32)
+        and q.shape[:2] == k.shape[:2] == v.shape[:2]
+        and q.shape[-1] == k.shape[-1] == v.shape[-1]
+        and 0 < q.shape[-1] <= 32
+        and q.shape[0] > 0 and q.shape[1] > 0 and q.shape[2] > 0
+        and k.shape[2] == v.shape[2] and k.shape[2] > 0
+    )
+
+
 def receipt_attn(
     q: torch.Tensor,
     k: torch.Tensor,
@@ -84,8 +99,11 @@ def receipt_attn(
     # The raw tiled kernel writes a fresh buffer without a backward formula.
     # A successful launch must not disconnect inputs from the autograd graph.
     needs_backward = torch.is_grad_enabled() and (q.requires_grad or k.requires_grad or v.requires_grad)
-    use_triton = attn_mask is None and not needs_backward and (
-        prefer == "triton" or (prefer == "auto" and q.is_cuda and q.shape[-1] <= 32)
+    use_triton = (
+        attn_mask is None
+        and not needs_backward
+        and (prefer == "triton" or (prefer == "auto" and q.is_cuda))
+        and _tile_compatible(q, k, v)
     )
     if use_triton:
         try:
